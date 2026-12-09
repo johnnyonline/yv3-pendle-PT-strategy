@@ -25,6 +25,7 @@ contract DeployMarkets is Script {
 
     address private constant DEPLOYER = 0x420ACF637D662b80cca8bEfb327AA24039E7e0Fa; // johnnyonline.eth
     address private constant SMS = 0x16388463d60FFE0661Cf7F1f31a7D658aC790ff7; // sms mainnet
+    address private constant YVUSD = 0x696d02Db93291651ED510704c9b286841d506987;
 
     address private constant FACTORY = 0x57ACE4ca25EE51901380b61a196870BbDDA9b816;
 
@@ -82,8 +83,8 @@ contract DeployMarkets is Script {
                 bytes32(0) // salt
             );
 
-        address _stcusdStrategy = _deployMarket(_deployer, CUSD, STCUSD_LP, _cusdOracle, "stcUSD Pendle PT Maxi");
-        address _siusdStrategy = _deployMarket(_deployer, IUSD, SIUSD_LP, IUSD_ORACLE, "siUSD Pendle PT Maxi");
+        address _stcusdStrategy = _deployMarket(CUSD, STCUSD_LP, _cusdOracle, "stcUSD Pendle PT Maxi");
+        address _siusdStrategy = _deployMarket(IUSD, SIUSD_LP, IUSD_ORACLE, "siUSD Pendle PT Maxi");
 
         vm.stopBroadcast();
 
@@ -96,7 +97,6 @@ contract DeployMarkets is Script {
     }
 
     function _deployMarket(
-        address _deployer,
         address _pendleToken,
         address _lp,
         address _oracle,
@@ -119,9 +119,11 @@ contract DeployMarkets is Script {
         // Accept management to finish configuring, then hand off to the SMS
         IStrategyInterface strategy = IStrategyInterface(_strategy);
         strategy.acceptManagement();
-        strategy.setMinTendInterval(1 days);
+        strategy.setProfitMaxUnlockTime(0);
+        strategy.setPerformanceFee(0);
+        strategy.setMinTendInterval(6 hours);
         strategy.setMaxPendleTokenToSwap(25_000 * 1e18);
-        strategy.setAllowed(_deployer);
+        strategy.setAllowed(YVUSD);
 
         COMMON_REPORT_TRIGGER.setCustomStrategyTrigger(_strategy, FIXED_REPORT_TRIGGER);
         CENTRAL_APR_ORACLE.setOracle(_strategy, PT_MAXI_APR_ORACLE);
