@@ -132,3 +132,8 @@ contract DeployMarkets is Script {
     }
 
 }
+
+// InfinifiExchange deployed at:  0xb9dc0Cd5BeDF9192ff6eA1B64F5b0Ca0397d1Df6
+// cUSD/USDC Morpho oracle deployed at:  0x3020994d9cAf8A29d81d41a4f38397d86bC0ADdb
+// stcUSD Strategy deployed at:  0x31CeeE6D635083304bf52c451e9eE1b07bB04c0C
+// siUSD Strategy deployed at:  0x621B4F1308edDd8f8805f17E963d6506b12246C5
