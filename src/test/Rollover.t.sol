@@ -10,6 +10,7 @@ import {IPPYLpOracle as IPendleOracle} from "@pendle-core-v2/interfaces/IPPYLpOr
 
 import "forge-std/console2.sol";
 import {Setup, ERC20, IStrategyInterface, StrategyFactory} from "./utils/Setup.sol";
+import {PendlePTStrategy} from "../Strategy.sol";
 
 contract RolloverTest is Setup {
 
@@ -26,7 +27,7 @@ contract RolloverTest is Setup {
 
         _setTokenAddrs();
 
-        asset = ERC20(tokenAddrs["yBOLD"]);
+        asset = ERC20(tokenAddrs["ysyBOLD"]);
 
         // Get old PT address
         (, IPendlePrincipalToken _oldPT,) = IPendleMarket(OLD_MARKET).readTokens();
@@ -52,19 +53,21 @@ contract RolloverTest is Setup {
 
         // Set fuzz amounts
         maxFuzzAmount = 1000 * 1e18;
-        minFuzzAmount = 0.001 * 1e18;
+        minFuzzAmount = 0.01 * 1e18; // Redeems into more than `minAmountToSell` of pendle token
     }
 
     function _setUpStrategy() internal returns (address) {
+        // asset == pendle token, so the base strategy with no conversion
         IStrategyInterface _strategy = IStrategyInterface(
-            address(
-                strategyFactory.newStrategy(address(asset), address(asset), OLD_MARKET, ORACLE, "Tokenized Strategy")
-            )
+            address(new PendlePTStrategy(address(asset), address(asset), OLD_MARKET, ORACLE, gov, "Tokenized Strategy"))
         );
+        _strategy.setKeeper(keeper);
+        _strategy.setEmergencyAdmin(emergencyAdmin);
+        _strategy.setPendingManagement(management);
 
-        // Invalid pendleToken (not valid for SY)
+        // Invalid pendleToken (SY's asset, not its yield token)
         vm.expectRevert("!pendleToken");
-        strategyFactory.newStrategy(address(asset), tokenAddrs["BOLD"], OLD_MARKET, ORACLE, "Tokenized Strategy");
+        strategyFactory.newStrategy(address(asset), tokenAddrs["yBOLD"], OLD_MARKET, ORACLE, "Tokenized Strategy");
 
         vm.startPrank(management);
         _strategy.acceptManagement();
@@ -170,6 +173,57 @@ contract RolloverTest is Setup {
         vm.prank(gov);
         vm.expectRevert("!expired");
         strategy.rollover(NEW_MARKET);
+    }
+
+}
+
+contract RolloverUSD3Test is Setup {
+
+    // USD3 Market addresses, at a block where USD3 pays no USDC out
+    address public constant OLD_MARKET = 0x4A5067C3fF1abb7449244025B0e37fEAF77D8E3e; // DEC2026
+    address public constant NEW_MARKET = 0x386c162c69E984876C877Cf6b75Fc2EC507B247e; // JUL2027
+    address public constant USD3_SY = 0xeA3BC608F32847B97965C5e1648BDFCd4C2C40d0;
+
+    function setUp() public override {
+        uint256 _blockNumber = 26_645_000; // A few hours before the old market expires
+        vm.selectFork(vm.createFork(vm.envString("ETH_RPC_URL"), _blockNumber));
+
+        _setTokenAddrs();
+
+        asset = ERC20(tokenAddrs["USD3"]);
+
+        IPendleMarket(NEW_MARKET).increaseObservationsCardinalityNext(165);
+
+        // asset == pendle token, so the base strategy with no conversion. This contract is its management
+        strategy = IStrategyInterface(
+            address(new PendlePTStrategy(address(asset), address(asset), OLD_MARKET, ORACLE, gov, "Tokenized Strategy"))
+        );
+    }
+
+    function test_rollover_underlyingClosed() public {
+        // USD3 lets the SY redeem nothing, so the PT can't be redeemed to USDC
+        assertEq(IStrategyInterface(address(asset)).maxRedeem(USD3_SY), 0, "!closed");
+
+        // Airdrop old PTs to strategy
+        (, IPendlePrincipalToken _oldPT,) = IPendleMarket(OLD_MARKET).readTokens();
+        airdrop(ERC20(address(_oldPT)), address(strategy), 10_000 * 1e6);
+
+        // Expire the old market
+        skip(1 days);
+
+        // Rollover to new market
+        vm.prank(gov);
+        strategy.rollover(NEW_MARKET);
+
+        // PT should be converted to USD3
+        assertEq(strategy.balanceOfPT(), 0, "!ptAfter");
+        assertGt(strategy.balanceOfPendleToken(), 0, "!pendleToken");
+
+        // Tend to buy new PT
+        strategy.tend();
+
+        assertGt(strategy.balanceOfPT(), 0, "!newPT");
+        assertEq(strategy.balanceOfPendleToken(), 0, "!pendleTokenAfter");
     }
 
 }

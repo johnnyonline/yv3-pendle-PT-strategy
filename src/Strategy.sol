@@ -99,10 +99,9 @@ contract PendlePTStrategy is PendleSwapper, BaseHealthCheck {
         require(SY.isValidTokenOut(_pendleToken), "!tokenOut");
         require(SY.isValidTokenIn(_pendleToken), "!tokenIn");
 
-        // Make sure Pendle token is SY's underlying asset
+        // Make sure Pendle token is SY's yield token
         // See `_PTInPendleToken` for more details
-        (, address _syAsset,) = SY.assetInfo();
-        require(_syAsset == _pendleToken, "!pendleToken");
+        require(SY.yieldToken() == _pendleToken, "!pendleToken");
 
         // Set oracle
         ORACLE = IPendleOracle(_oracle);
@@ -478,7 +477,7 @@ contract PendlePTStrategy is PendleSwapper, BaseHealthCheck {
 
     /// @notice Price PT in Pendle token
     /// @dev `_price` is always in WAD format
-    /// @dev `pendleToken` must be SY's underlying asset for this to work
+    /// @dev `pendleToken` must be SY's yield token for this to work, SY wraps it 1:1
     /// @dev Can override if any of the above conditions do not hold
     /// @param _amount Amount of PT to price
     /// @return Amount of Pendle token equivalent
@@ -487,8 +486,8 @@ contract PendlePTStrategy is PendleSwapper, BaseHealthCheck {
     ) internal view virtual returns (uint256) {
         if (_amount == 0) return 0;
 
-        // PT --> Pendle token (directly using SY rates)
-        uint256 _price = ORACLE.getPtToAssetRate(markets[address(principalToken)], _TWAP_DURATION);
+        // PT --> SY, which is 1:1 with Pendle token
+        uint256 _price = ORACLE.getPtToSyRate(markets[address(principalToken)], _TWAP_DURATION);
 
         return _amount * _price / _WAD;
     }
