@@ -10,34 +10,10 @@ import {MetaExchangeStrategy as Strategy, ERC20} from "../../MetaExchangeStrateg
 import {StrategyFactory} from "../../StrategyFactory.sol";
 import {IStrategyInterface} from "../../interfaces/IStrategyInterface.sol";
 import {IPendleMarket} from "../../interfaces/IPendle.sol";
-import {UsdsExchange} from "../../periphery/UsdsExchange.sol";
 import {IMorphoChainlinkOracleV2Factory} from "../../interfaces/IMorphoChainlinkOracleV2Factory.sol";
 
 // Inherit the events so they can be checked if desired.
 import {IEvents} from "@tokenized-strategy/interfaces/IEvents.sol";
-
-interface IMetaExchangeAdmin {
-
-    struct RouteStep {
-        address exchange;
-        address tokenFrom;
-        address tokenTo;
-    }
-
-    function governance() external view returns (address);
-
-    function setAllowedExchange(
-        address exchange,
-        bool allowed
-    ) external;
-
-    function setRoute(
-        address from,
-        address to,
-        RouteStep[] calldata route
-    ) external;
-
-}
 
 interface IFactory {
 
@@ -58,7 +34,6 @@ contract Setup is Test, IEvents {
     // Contract addresses.
     address public constant ROUTER = 0x888888888889758F76e7103c6CbF23ABbF58F946;
     address public constant ORACLE = 0x5542be50420E88dd7D5B4a3D488FA6ED82F6DAc2; // pyYtLpOracle mainnet
-    address public constant META_EXCHANGE = 0x3E7A91F87c1b6C9D8FA806235fd69Aa0D7577caA;
     address public constant MORPHO_ORACLE_FACTORY = 0x3A7bB36Ee3f3eE32A60e9f2b33c1e5f2E83ad766;
     address public constant USDC_USD_FEED = 0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6;
     address public constant USDS_USD_FEED = 0xfF30586cD0F29eD462364C7e81375FC0C71219b1;
@@ -158,9 +133,6 @@ contract Setup is Test, IEvents {
         // Must happen before deploy: the strategy constructor reverts if cardinality is insufficient
         IPendleMarket(LP).increaseObservationsCardinalityNext(165);
 
-        // Register the USDC <-> USDS venue on the MetaExchange so the strategy can route swaps
-        _setUpExchange();
-
         // Deploy strategy and set variables
         strategy = IStrategyInterface(setUpStrategy());
 
@@ -175,35 +147,12 @@ contract Setup is Test, IEvents {
         vm.label(performanceFeeRecipient, "performanceFeeRecipient");
     }
 
-    function _setUpExchange() internal {
-        // Deploy the USDC <-> USDS venue (LitePSM + DAI/USDS converter)
-        UsdsExchange _exchange = new UsdsExchange();
-
-        IMetaExchangeAdmin.RouteStep[] memory _usdcToUsds = new IMetaExchangeAdmin.RouteStep[](1);
-        _usdcToUsds[0] = IMetaExchangeAdmin.RouteStep({
-            exchange: address(_exchange), tokenFrom: tokenAddrs["USDC"], tokenTo: tokenAddrs["USDS"]
-        });
-
-        IMetaExchangeAdmin.RouteStep[] memory _usdsToUsdc = new IMetaExchangeAdmin.RouteStep[](1);
-        _usdsToUsdc[0] = IMetaExchangeAdmin.RouteStep({
-            exchange: address(_exchange), tokenFrom: tokenAddrs["USDS"], tokenTo: tokenAddrs["USDC"]
-        });
-
-        // Governance allows the venue and sets both route directions
-        address _gov = IMetaExchangeAdmin(META_EXCHANGE).governance();
-        vm.startPrank(_gov);
-        IMetaExchangeAdmin(META_EXCHANGE).setAllowedExchange(address(_exchange), true);
-        IMetaExchangeAdmin(META_EXCHANGE).setRoute(tokenAddrs["USDC"], tokenAddrs["USDS"], _usdcToUsds);
-        IMetaExchangeAdmin(META_EXCHANGE).setRoute(tokenAddrs["USDS"], tokenAddrs["USDC"], _usdsToUsdc);
-        vm.stopPrank();
-    }
-
     function _setUpOracle() internal returns (address) {
-        // base = collateral = Pendle token (USDS, 18 dec); quote = loan = asset (USDC, 6 dec)
+        // base = collateral = Pendle token (sUSDS, a vault over USDS); quote = loan = asset (USDC, 6 dec)
         return IMorphoChainlinkOracleV2Factory(MORPHO_ORACLE_FACTORY)
             .createMorphoChainlinkOracleV2(
-                address(0), // baseVault
-                1, // baseVaultConversionSample
+                tokenAddrs["sUSDS"], // baseVault
+                1e18, // baseVaultConversionSample
                 USDS_USD_FEED, // baseFeed1
                 address(0), // baseFeed2
                 18, // baseTokenDecimals (USDS)
@@ -217,12 +166,13 @@ contract Setup is Test, IEvents {
     }
 
     function setUpStrategy() public returns (address) {
-        // Deploy the Morpho oracle pricing the Pendle token (USDS) in asset (USDC) terms
+        // Deploy the Morpho oracle pricing the Pendle token (sUSDS) in asset (USDC) terms
         address _oracle = _setUpOracle();
 
         // we save the strategy as a IStrategyInterface to give it the needed interface
+        // The MetaExchange already routes USDC <-> sUSDS at the fork block
         IStrategyInterface _strategy = IStrategyInterface(
-            strategyFactory.newStrategy(address(asset), tokenAddrs["USDS"], LP, _oracle, "Tokenized Strategy")
+            strategyFactory.newStrategy(address(asset), tokenAddrs["sUSDS"], LP, _oracle, "Tokenized Strategy")
         );
 
         vm.startPrank(management);
@@ -319,6 +269,7 @@ contract Setup is Test, IEvents {
         tokenAddrs["ysyBOLD"] = 0x23346B04a7f55b8760E5860AA5A77383D63491cD;
         tokenAddrs["USD3"] = 0x056B269Eb1f75477a8666ae8C7fE01b64dD55eCc;
         tokenAddrs["USDS"] = 0xdC035D45d973E3EC169d2276DDab16f1e407384F;
+        tokenAddrs["sUSDS"] = 0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD;
     }
 
 }

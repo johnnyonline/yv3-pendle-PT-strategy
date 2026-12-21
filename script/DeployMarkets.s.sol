@@ -2,7 +2,6 @@
 pragma solidity 0.8.23;
 
 import {StrategyFactory} from "../src/StrategyFactory.sol";
-import {InfinifiExchange} from "../src/periphery/InfinifiExchange.sol";
 import {IMorphoChainlinkOracleV2Factory} from "../src/interfaces/IMorphoChainlinkOracleV2Factory.sol";
 import {IPendleMarket, IPendleOracle} from "../src/interfaces/IPendle.sol";
 import {IStrategyInterface} from "../src/interfaces/IStrategyInterface.sol";
@@ -12,13 +11,13 @@ import {IAprOracle} from "../src/interfaces/IAprOracle.sol";
 import "forge-std/Script.sol";
 
 // ---- Usage ----
+// Run DeployFactory.s.sol first, then set `FACTORY` below to the deployed address.
 // forge script script/DeployMarkets.s.sol:DeployMarkets --verify -g 150 --etherscan-api-key $KEY --rpc-url $RPC_URL --broadcast
 
 // ---- After (SMS) ----
 // MetaExchange (0x3E7A91F87c1b6C9D8FA806235fd69Aa0D7577caA):
-//   setAllowedExchange(InfinifiExchange, true)
-//   setRoute(USDC, iUSD, [InfinifiExchange]) + setRoute(iUSD, USDC, [InfinifiExchange])
-//   setRoute(USDC, cUSD, [CapUSDExchange 0xf77fce7a8fF2B6a04EEa5fb8675fdC74E1c54950]) + setRoute(cUSD, USDC, [same])
+//   USDC <-> stcUSD is already routed
+//   USDC <-> siUSD needs a venue that stakes through InfiniFi's gateway, siUSD rejects direct deposits
 // Strategies: acceptManagement()
 
 contract DeployMarkets is Script {
@@ -27,11 +26,12 @@ contract DeployMarkets is Script {
     address private constant SMS = 0x16388463d60FFE0661Cf7F1f31a7D658aC790ff7; // sms mainnet
     address private constant YVUSD = 0x696d02Db93291651ED510704c9b286841d506987;
 
-    address private constant FACTORY = 0x57ACE4ca25EE51901380b61a196870BbDDA9b816;
+    // !!! FILL IN after running DeployFactory.s.sol !!!
+    address private constant FACTORY = address(0);
 
     address private constant USDC = 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48;
-    address private constant CUSD = 0xcCcc62962d17b8914c62D74FfB843d73B2a3cccC;
-    address private constant IUSD = 0x48f9e38f3070AD8945DFEae3FA70987722E3D89c;
+    address private constant STCUSD = 0x88887bE419578051FF9F4eb6C858A951921D8888;
+    address private constant SIUSD = 0xDBDC1Ef57537E34680B898E1FEBD3D68c7389bCB;
 
     // STCUSD-MAINNET-MAR2027
     address private constant STCUSD_LP = 0x0A215D6032a73c3fE9022365F10ff76a977B9Dd0;
@@ -39,13 +39,13 @@ contract DeployMarkets is Script {
     // SIUSD-MAINNET-JAN2027
     address private constant SIUSD_LP = 0xD44f2630260FF3805d7Cb317d4F6740b0044c408;
 
-    // Morpho oracle deployment (base = collateral = cUSD, quote = loan = USDC)
+    // Morpho oracle deployment (base = collateral = stcUSD, quote = loan = USDC)
     address private constant MORPHO_ORACLE_FACTORY = 0x3A7bB36Ee3f3eE32A60e9f2b33c1e5f2E83ad766;
     address private constant USDC_USD_FEED = 0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6;
     address private constant CUSD_USD_FEED = 0x9A5a3c3Ed0361505cC1D4e824B3854De5724434A; // RedStone cUSD_FUNDAMENTAL
 
-    // Morpho's iUSD/USDC oracle
-    address private constant IUSD_ORACLE = 0x570F093895fEA613e9eD7Ff10DD135E4026A7D34;
+    // Morpho's siUSD/USDC oracle
+    address private constant SIUSD_ORACLE = 0xd2cC46b9B2D761502eF933320ecf0268EC0dfa6d;
 
     // Pendle's "pyYtLpOracle" Oracle on mainnet
     IPendleOracle private constant PENDLE_ORACLE = IPendleOracle(0x5542be50420E88dd7D5B4a3D488FA6ED82F6DAc2);
@@ -64,14 +64,11 @@ contract DeployMarkets is Script {
 
         vm.startBroadcast(_privateKey);
 
-        // Deploy the USDC <-> iUSD venue for the MetaExchange
-        address _exchange = address(new InfinifiExchange());
-
-        // Deploy the Morpho oracle pricing cUSD (collateral) in USDC (loan) terms
-        address _cusdOracle = IMorphoChainlinkOracleV2Factory(MORPHO_ORACLE_FACTORY)
+        // Deploy the Morpho oracle pricing stcUSD (a vault over cUSD) in USDC terms
+        address _stcusdOracle = IMorphoChainlinkOracleV2Factory(MORPHO_ORACLE_FACTORY)
             .createMorphoChainlinkOracleV2(
-                address(0), // baseVault
-                1, // baseVaultConversionSample
+                STCUSD, // baseVault
+                1e18, // baseVaultConversionSample
                 CUSD_USD_FEED, // baseFeed1
                 address(0), // baseFeed2
                 18, // baseTokenDecimals (cUSD)
@@ -83,14 +80,13 @@ contract DeployMarkets is Script {
                 bytes32(0) // salt
             );
 
-        address _stcusdStrategy = _deployMarket(CUSD, STCUSD_LP, _cusdOracle, "stcUSD Pendle PT Maxi");
-        address _siusdStrategy = _deployMarket(IUSD, SIUSD_LP, IUSD_ORACLE, "siUSD Pendle PT Maxi");
+        address _stcusdStrategy = _deployMarket(STCUSD, STCUSD_LP, _stcusdOracle, "stcUSD Pendle PT Maxi");
+        address _siusdStrategy = _deployMarket(SIUSD, SIUSD_LP, SIUSD_ORACLE, "siUSD Pendle PT Maxi");
 
         vm.stopBroadcast();
 
         console.log("-----------------------------");
-        console.log("InfinifiExchange deployed at: ", _exchange);
-        console.log("cUSD/USDC Morpho oracle deployed at: ", _cusdOracle);
+        console.log("stcUSD/USDC Morpho oracle deployed at: ", _stcusdOracle);
         console.log("stcUSD Strategy deployed at: ", _stcusdStrategy);
         console.log("siUSD Strategy deployed at: ", _siusdStrategy);
         console.log("-----------------------------");

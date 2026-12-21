@@ -7,7 +7,7 @@ import {MockStrategy} from "./mocks/MockStrategy.sol";
 
 contract MockStrategyTest is Setup {
 
-    // yBOLD market (asset = ysyBOLD, pendle token = yBOLD)
+    // yBOLD market (asset = yBOLD, pendle token = ysyBOLD)
     address public constant YBOLD_MARKET = 0x83B2C0b470Ff5f2a60D2BF2AE109766E8bb3E862;
 
     ERC20 public pendleToken;
@@ -18,8 +18,8 @@ contract MockStrategyTest is Setup {
 
         _setTokenAddrs();
 
-        asset = ERC20(tokenAddrs["ysyBOLD"]);
-        pendleToken = ERC20(tokenAddrs["yBOLD"]);
+        asset = ERC20(tokenAddrs["yBOLD"]);
+        pendleToken = ERC20(tokenAddrs["ysyBOLD"]);
 
         // Initialize oracle for the market
         IPendleMarket(YBOLD_MARKET).increaseObservationsCardinalityNext(165);

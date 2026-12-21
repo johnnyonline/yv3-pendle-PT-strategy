@@ -5,8 +5,8 @@ import {PendlePTStrategy, ERC20} from "../../Strategy.sol";
 
 interface IERC4626 {
 
-    function convertToShares(
-        uint256 assets
+    function convertToAssets(
+        uint256 shares
     ) external view returns (uint256);
     function deposit(
         uint256 assets,
@@ -20,7 +20,7 @@ interface IERC4626 {
 
 }
 
-/// @notice Mock strategy that uses yBOLD as the pendle token and ysyBOLD as the asset
+/// @notice Mock strategy that uses yBOLD as the asset and ysyBOLD as the pendle token
 contract MockStrategy is PendlePTStrategy {
 
     constructor(
@@ -32,28 +32,28 @@ contract MockStrategy is PendlePTStrategy {
         string memory _name
     ) PendlePTStrategy(_asset, _pendleToken, _market, _oracle, _gov, _name) {}
 
-    /// @notice Convert ysyBOLD to yBOLD
+    /// @notice Convert yBOLD to ysyBOLD
     function _convertAssetToPendleToken(
         uint256 _amount
     ) internal override {
         if (_amount == 0) return;
-        IERC4626(address(asset)).redeem(_amount, address(this), address(this));
+        asset.approve(address(PENDLE_TOKEN), _amount);
+        IERC4626(address(PENDLE_TOKEN)).deposit(_amount, address(this));
     }
 
-    /// @notice Convert yBOLD to ysyBOLD
+    /// @notice Convert ysyBOLD to yBOLD
     function _convertPendleTokenToAsset(
         uint256 _amount
     ) internal override {
         if (_amount == 0) return;
-        PENDLE_TOKEN.approve(address(asset), _amount);
-        IERC4626(address(asset)).deposit(_amount, address(this));
+        IERC4626(address(PENDLE_TOKEN)).redeem(_amount, address(this), address(this));
     }
 
-    /// @notice Price yBOLD in ysyBOLD
+    /// @notice Price ysyBOLD in yBOLD
     function _pendleTokenInAsset(
         uint256 _pendleTokenAmount
     ) internal view override returns (uint256) {
-        return IERC4626(address(asset)).convertToShares(_pendleTokenAmount);
+        return IERC4626(address(PENDLE_TOKEN)).convertToAssets(_pendleTokenAmount);
     }
 
 }
